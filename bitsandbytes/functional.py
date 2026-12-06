@@ -1226,7 +1226,8 @@ def optimizer_update_readam_1D(
     qmap2: Tensor,
     absmax2: Tensor,
     weight_decay: float = 0.0,
-    decay_ratio: float = 10.0,
+    rng_seed: int = 0,
+    rng_offset: int = 0,
     gnorm_scale: float = 1.0,
     skip_zeros=False,
 ) -> None:
@@ -1250,7 +1251,8 @@ def optimizer_update_readam_1D(
         qmap2,
         absmax2,
         weight_decay,
-        decay_ratio,
+        rng_seed,
+        rng_offset,
         gnorm_scale,
         skip_zeros,
     )
@@ -1273,7 +1275,8 @@ def optimizer_update_readam(
     step: int,
     lr: float,
     weight_decay: float = 0.0,
-    decay_ratio: float = 10.0,
+    rng_seed: int = 0,
+    rng_offset: int = 0,
     gnorm_scale: float = 1.0,
     skip_zeros=False,
 ) -> None:
@@ -1305,7 +1308,8 @@ def optimizer_update_readam(
             step,
             lr,
             weight_decay,
-            decay_ratio,
+            rng_seed,
+            rng_offset,
             gnorm_scale,
             skip_zeros,
         )
@@ -1326,7 +1330,8 @@ def optimizer_update_readam(
         step,
         lr,
         weight_decay,
-        decay_ratio,
+        rng_seed,
+        rng_offset,
         gnorm_scale,
         skip_zeros,
     )

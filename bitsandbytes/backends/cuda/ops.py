@@ -1222,7 +1222,8 @@ def _optimizer_update_readam_1D_impl(
     qmap2: torch.Tensor,
     absmax2: torch.Tensor,
     weight_decay: float,
-    decay_ratio: float,
+    rng_seed: int,
+    rng_offset: int,
     gnorm_scale: float,
     skip_zeros=False,
 ) -> None:
@@ -1258,7 +1259,8 @@ def _optimizer_update_readam_1D_impl(
             get_ptr(qmap2),
             get_ptr(absmax2),
             ct.c_float(weight_decay),
-            ct.c_float(decay_ratio),
+            ct.c_uint64(rng_seed & 0xFFFFFFFFFFFFFFFF),
+            ct.c_uint64(rng_offset & 0xFFFFFFFFFFFFFFFF),
             ct.c_float(gnorm_scale),
             ct.c_bool(skip_zeros),
             ct.c_int32(g.numel()),
@@ -1279,7 +1281,8 @@ def _optimizer_update_readam_impl(
     step: int,
     lr: float,
     weight_decay: float,
-    decay_ratio: float,
+    rng_seed: int,
+    rng_offset: int,
     gnorm_scale: float,
     skip_zeros=False,
 ) -> None:
@@ -1315,7 +1318,8 @@ def _optimizer_update_readam_impl(
             ct.c_int32(step),
             ct.c_float(lr),
             ct.c_float(weight_decay),
-            ct.c_float(decay_ratio),
+            ct.c_uint64(rng_seed & 0xFFFFFFFFFFFFFFFF),
+            ct.c_uint64(rng_offset & 0xFFFFFFFFFFFFFFFF),
             ct.c_float(gnorm_scale),
             ct.c_bool(skip_zeros),
             ct.c_int32(g.numel()),
@@ -1355,7 +1359,8 @@ def _optimizer_update_readam_fused_impl(
     step: int,
     lr: float,
     weight_decay: float,
-    decay_ratio: float,
+    rng_seed: int,
+    rng_offset: int,
     gnorm_scale: float,
     skip_zeros=False,
 ) -> None:
@@ -1393,7 +1398,8 @@ def _optimizer_update_readam_fused_impl(
             ct.c_int32(step),
             ct.c_float(lr),
             ct.c_float(weight_decay),
-            ct.c_float(decay_ratio),
+            ct.c_uint64(rng_seed & 0xFFFFFFFFFFFFFFFF),  # masking done to ensure 64-bit unsigned integer
+            ct.c_uint64(rng_offset & 0xFFFFFFFFFFFFFFFF),  # masking done to ensure 64-bit unsigned integer
             ct.c_float(gnorm_scale),
             ct.c_bool(skip_zeros),
             ct.c_int32(dims[0]),  # n

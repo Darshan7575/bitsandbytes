@@ -553,7 +553,7 @@ def _(
 
 torch.library.define(
     "bitsandbytes::optimizer_update_readam_1D",
-    "(Tensor(a0!) g, Tensor(a1!) p, Tensor(a2!) state1, Tensor(a3!) state2, int optim_bits, float beta1, float beta2, float eps, int step, float lr, Tensor(a4!) qmap2, Tensor(a5!) absmax2, float weight_decay, float decay_ratio, float gnorm_scale, bool skip_zeros=False) -> ()",
+    "(Tensor(a0!) g, Tensor(a1!) p, Tensor(a2!) state1, Tensor(a3!) state2, int optim_bits, float beta1, float beta2, float eps, int step, float lr, Tensor(a4!) qmap2, Tensor(a5!) absmax2, float weight_decay, int rng_seed, int rng_offset, float gnorm_scale, bool skip_zeros=False) -> ()",
 )
 
 
@@ -572,7 +572,8 @@ def _(
     qmap2: torch.Tensor,
     absmax2: torch.Tensor,
     weight_decay: float,
-    decay_ratio: float,
+    rng_state: int,
+    rng_offset: int,
     gnorm_scale: float,
     skip_zeros=False,
 ) -> None:
@@ -606,7 +607,7 @@ def _(
 
 torch.library.define(
     "bitsandbytes::optimizer_update_readam",
-    "(Tensor(a0!) g, Tensor(a1!) p, Tensor(a2!) state1, Tensor(a3!) state2_row, Tensor(a4!) state2_col, Tensor(a5!) state2_mean, int optim_bits, float beta1, float beta2, float eps, int step, float lr, float weight_decay, float decay_ratio, float gnorm_scale, bool skip_zeros=False) -> ()",
+    "(Tensor(a0!) g, Tensor(a1!) p, Tensor(a2!) state1, Tensor(a3!) state2_row, Tensor(a4!) state2_col, Tensor(a5!) state2_mean, int optim_bits, float beta1, float beta2, float eps, int step, float lr, float weight_decay, int rng_seed, int rng_offset, float gnorm_scale, bool skip_zeros=False) -> ()",
 )
 
 
@@ -625,7 +626,8 @@ def _(
     step: int,
     lr: float,
     weight_decay: float,
-    decay_ratio: float,
+    rng_state: int,
+    rng_offset: int,
     gnorm_scale: float,
     skip_zeros=False,
 ) -> None:
@@ -655,7 +657,7 @@ def _(
 
 torch.library.define(
     "bitsandbytes::optimizer_update_readam_fused",
-    "(Tensor(a0!) g, Tensor(a1!) p, Tensor(a2!) state1, Tensor(a3!) state2_row, Tensor(a4!) state2_col, Tensor(a5!) state2_mean, Tensor(a6!) state2_accum_row, Tensor(a7!) state2_accum_col, int optim_bits, int[4] dims, float beta1, float beta2, float eps, int step, float lr, float weight_decay, float decay_ratio, float gnorm_scale, bool skip_zeros=False) -> ()",
+    "(Tensor(a0!) g, Tensor(a1!) p, Tensor(a2!) state1, Tensor(a3!) state2_row, Tensor(a4!) state2_col, Tensor(a5!) state2_mean, Tensor(a6!) state2_accum_row, Tensor(a7!) state2_accum_col, int optim_bits, int[4] dims, float beta1, float beta2, float eps, int step, float lr, float weight_decay, int rng_seed, int rng_offset, float gnorm_scale, bool skip_zeros=False) -> ()",
 )
 
 
@@ -677,7 +679,8 @@ def _(
     step: int,
     lr: float,
     weight_decay: float,
-    decay_ratio: float,
+    rng_state: int,
+    rng_offset: int,
     gnorm_scale: float,
     skip_zeros=False,
 ) -> None:

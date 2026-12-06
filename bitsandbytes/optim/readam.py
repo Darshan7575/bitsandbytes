@@ -46,6 +46,7 @@ class OptimizerQuantized(BaseOptimizer8bit):
         self.fill_qmap()
 
         self._stats_accums = {}
+        self._cpu_philox_offset = 0
 
     def get_stats_accum(self, n, device):
         buf = self._stats_accums.get(device)
@@ -64,7 +65,6 @@ class OptimizerQuantized(BaseOptimizer8bit):
         config["weight_decay"] = group["weight_decay"]
         config["lr"] = group["lr"]
         config["optim_bits"] = self.args.optim_bits
-        config["decay_ratio"] = self.args.decay_ratio
         config["adafactor"] = self.args.adafactor
         config["min_quant_size"] = self.args.min_quant_size
         config["max_unorm"] = self.args.max_unorm
@@ -143,6 +143,20 @@ class OptimizerQuantized(BaseOptimizer8bit):
                     F.prefetch_tensor(state["state2_row"])
                     F.prefetch_tensor(state["state2_col"])
 
+    def philox_seed_offset(self, p):
+        # each element draws one Philox-4x32 block (4 x 32-bit numbers) per optimizer step
+        PHILOX_INCREMENT = 4
+
+        if p.device.type == "cuda":
+            index = p.device.index if p.device.index is not None else torch.cuda.current_device()
+            gen = torch.cuda.default_generators[index]
+            offset = gen.get_offset()
+            gen.set_offset(offset + PHILOX_INCREMENT)
+            return gen.initial_seed(), offset
+        offset = self._cpu_philox_offset
+        self._cpu_philox_offset += PHILOX_INCREMENT
+        return torch.initial_seed(), offset
+
 
 class Optimizer2State(OptimizerQuantized):
     def __init__(
@@ -154,7 +168,6 @@ class Optimizer2State(OptimizerQuantized):
         eps=1e-8,
         weight_decay=0.0,
         optim_bits=4,
-        decay_ratio=10.0,
         adafactor=False,
         args=None,
         min_quant_size=4096,
@@ -180,8 +193,6 @@ class Optimizer2State(OptimizerQuantized):
                 The weight decay value for the optimizer.
             optim_bits (`int`, defaults to 4):
                 The number of bits of the optimizer state. Should be one of [2, 4, 8].
-            decay_ratio (`float`, defaults to 10.0):
-                The threshold for the ratio between `U_t` and `Z_t` beyond which a co-ordinate is considered to be in the decay regime.
             adafactor (`bool`, defaults to `False`):
                 Whether to use the [Adafactor](https://arxiv.org/abs/1804.04235) style compression for scale.
             args (`object`, defaults to `None`):
@@ -217,7 +228,6 @@ class Optimizer2State(OptimizerQuantized):
         if args is None:
             args = {}
             args["optim_bits"] = optim_bits
-            args["decay_ratio"] = decay_ratio
             args["adafactor"] = adafactor
             args["min_quant_size"] = min_quant_size
             args["max_unorm"] = max_unorm
@@ -290,6 +300,8 @@ class Optimizer2State(OptimizerQuantized):
         state["step"] += 1
         step = state["step"]
 
+        rng_seed, rng_offset = self.philox_seed_offset(p)
+
         # import pdb; pdb.set_trace()
 
         if state["state1"].dtype == torch.float:
@@ -330,7 +342,8 @@ class Optimizer2State(OptimizerQuantized):
                     state["qmap2"],
                     state["absmax2"],
                     config["weight_decay"],
-                    config["decay_ratio"],
+                    rng_seed=rng_seed,
+                    rng_offset=rng_offset,
                     gnorm_scale=1.0,
                     skip_zeros=config["skip_zeros"],
                 )
@@ -367,7 +380,8 @@ class Optimizer2State(OptimizerQuantized):
                     step,
                     config["lr"],
                     config["weight_decay"],
-                    config["decay_ratio"],
+                    rng_seed=rng_seed,
+                    rng_offset=rng_offset,
                     gnorm_scale=1.0,
                     skip_zeros=config["skip_zeros"],
                 )
@@ -382,7 +396,6 @@ class ReAdamW(Optimizer2State):
         eps=1e-8,
         weight_decay=1e-2,
         optim_bits=4,
-        decay_ratio=10.0,
         adafactor=False,
         args=None,
         min_quant_size=4096,
@@ -407,8 +420,6 @@ class ReAdamW(Optimizer2State):
                 The weight decay value for the optimizer.
             optim_bits (`int`, defaults to 4):
                 The number of bits of the optimizer state. Should be one of [2, 4, 8].
-            decay_ratio (`float`, defaults to 10.0):
-                The threshold for the ratio between `U_t` and `Z_t` beyond which a co-ordinate is considered to be in the decay regime.
             adafactor (`bool`, defaults to `False`):
                 Whether to use the [Adafactor](https://arxiv.org/abs/1804.04235) style compression for scale.
             args (`object`, defaults to `None`):
@@ -426,7 +437,6 @@ class ReAdamW(Optimizer2State):
             eps,
             weight_decay,
             optim_bits,
-            decay_ratio,
             adafactor,
             args,
             min_quant_size,
@@ -443,7 +453,6 @@ class ReAdamW8bit(Optimizer2State):
         eps=1e-8,
         weight_decay=1e-2,
         optim_bits=8,
-        decay_ratio=10.0,
         adafactor=False,
         args=None,
         min_quant_size=4096,
@@ -466,8 +475,6 @@ class ReAdamW8bit(Optimizer2State):
             optim_bits (`int`, defaults to 8):
                 The number of bits of the optimizer state. Should be one of [2, 4, 8].
                 Note: This parameter is not used in ReAdamW8bit as it always uses 8-bit quantization.
-            decay_ratio (`float`, defaults to 10.0):
-                The threshold for the ratio between `U_t` and `Z_t` beyond which a co-ordinate is considered to be in the decay regime.
             adafactor (`bool`, defaults to `False`):
                 Whether to use the [Adafactor](https://arxiv.org/abs/1804.04235) style compression for scale.
             args (`object`, defaults to `None`):
@@ -489,7 +496,6 @@ class ReAdamW8bit(Optimizer2State):
             eps,
             weight_decay,
             8,  # Hardcoded to 8 bits
-            decay_ratio,
             adafactor,
             args,
             min_quant_size,
@@ -506,7 +512,6 @@ class ReAdamW4bit(Optimizer2State):
         eps=1e-8,
         weight_decay=1e-2,
         optim_bits=4,
-        decay_ratio=10.0,
         adafactor=False,
         args=None,
         min_quant_size=4096,
@@ -529,8 +534,6 @@ class ReAdamW4bit(Optimizer2State):
             optim_bits (`int`, defaults to 4):
                 The number of bits of the optimizer state. Should be one of [2, 4, 8].
                 Note: This parameter is not used in ReAdamW8bit as it always uses 8-bit quantization.
-            decay_ratio (`float`, defaults to 10.0):
-                The threshold for the ratio between `U_t` and `Z_t` beyond which a co-ordinate is considered to be in the decay regime.
             adafactor (`bool`, defaults to `False`):
                 Whether to use the [Adafactor](https://arxiv.org/abs/1804.04235) style compression for scale.
             args (`object`, defaults to `None`):
@@ -552,7 +555,6 @@ class ReAdamW4bit(Optimizer2State):
             eps,
             weight_decay,
             4,  # Hardcoded to 4 bits
-            decay_ratio,
             adafactor,
             args,
             min_quant_size,
@@ -569,7 +571,6 @@ class ReAdamW2bit(Optimizer2State):
         eps=1e-8,
         weight_decay=1e-2,
         optim_bits=2,
-        decay_ratio=10.0,
         adafactor=False,
         args=None,
         min_quant_size=4096,
@@ -592,8 +593,6 @@ class ReAdamW2bit(Optimizer2State):
             optim_bits (`int`, defaults to 2):
                 The number of bits of the optimizer state. Should be one of [2, 4, 8].
                 Note: This parameter is not used in ReAdamW8bit as it always uses 8-bit quantization.
-            decay_ratio (`float`, defaults to 10.0):
-                The threshold for the ratio between `U_t` and `Z_t` beyond which a co-ordinate is considered to be in the decay regime.
             adafactor (`bool`, defaults to `False`):
                 Whether to use the [Adafactor](https://arxiv.org/abs/1804.04235) style compression for scale.
             args (`object`, defaults to `None`):
@@ -615,7 +614,6 @@ class ReAdamW2bit(Optimizer2State):
             eps,
             weight_decay,
             2,  # Hardcoded to 2 bits
-            decay_ratio,
             adafactor,
             args,
             min_quant_size,
@@ -632,7 +630,6 @@ class PagedReAdamW(Optimizer2State):
         eps=1e-8,
         weight_decay=1e-2,
         optim_bits=4,
-        decay_ratio=10.0,
         adafactor=False,
         args=None,
         min_quant_size=4096,
@@ -653,8 +650,6 @@ class PagedReAdamW(Optimizer2State):
                 The weight decay value for the optimizer.
             optim_bits (`int`, defaults to 4):
                 The number of bits of the optimizer state. Should be one of [2, 4, 8].
-            decay_ratio (`float`, defaults to 10.0):
-                The threshold for the ratio between `U_t` and `Z_t` beyond which a co-ordinate is considered to be in the decay regime.
             adafactor (`bool`, defaults to `False`):
                 Whether to use the [Adafactor](https://arxiv.org/abs/1804.04235) style compression for scale.
             args (`object`, defaults to `None`):
@@ -670,7 +665,6 @@ class PagedReAdamW(Optimizer2State):
             eps,
             weight_decay,
             optim_bits,
-            decay_ratio,
             adafactor,
             args,
             min_quant_size,
@@ -687,7 +681,6 @@ class PagedReAdamW8bit(Optimizer2State):
         eps=1e-8,
         weight_decay=1e-2,
         optim_bits=8,
-        decay_ratio=10.0,
         adafactor=False,
         args=None,
         min_quant_size=4096,
@@ -709,8 +702,6 @@ class PagedReAdamW8bit(Optimizer2State):
             optim_bits (`int`, defaults to 8):
                 The number of bits of the optimizer state. Should be one of [2, 4, 8].
                 Note: This parameter is not used in ReAdamW8bit as it always uses 8-bit quantization.
-            decay_ratio (`float`, defaults to 10.0):
-                The threshold for the ratio between `U_t` and `Z_t` beyond which a co-ordinate is considered to be in the decay regime.
             adafactor (`bool`, defaults to `False`):
                 Whether to use the [Adafactor](https://arxiv.org/abs/1804.04235) style compression for scale.
             args (`object`, defaults to `None`):
@@ -730,7 +721,6 @@ class PagedReAdamW8bit(Optimizer2State):
             eps,
             weight_decay,
             8,  # Hardcoded to 8 bits
-            decay_ratio,
             adafactor,
             args,
             min_quant_size,
@@ -747,7 +737,6 @@ class PagedReAdamW4bit(Optimizer2State):
         eps=1e-8,
         weight_decay=1e-2,
         optim_bits=4,
-        decay_ratio=10.0,
         adafactor=False,
         args=None,
         min_quant_size=4096,
@@ -769,8 +758,6 @@ class PagedReAdamW4bit(Optimizer2State):
             optim_bits (`int`, defaults to 4):
                 The number of bits of the optimizer state. Should be one of [2, 4, 8].
                 Note: This parameter is not used in ReAdamW8bit as it always uses 8-bit quantization.
-            decay_ratio (`float`, defaults to 10.0):
-                The threshold for the ratio between `U_t` and `Z_t` beyond which a co-ordinate is considered to be in the decay regime.
             adafactor (`bool`, defaults to `False`):
                 Whether to use the [Adafactor](https://arxiv.org/abs/1804.04235) style compression for scale.
             args (`object`, defaults to `None`):
@@ -790,7 +777,6 @@ class PagedReAdamW4bit(Optimizer2State):
             eps,
             weight_decay,
             4,  # Hardcoded to 4 bits
-            decay_ratio,
             adafactor,
             args,
             min_quant_size,
@@ -807,7 +793,6 @@ class PagedReAdamW2bit(Optimizer2State):
         eps=1e-8,
         weight_decay=1e-2,
         optim_bits=2,
-        decay_ratio=10.0,
         adafactor=False,
         args=None,
         min_quant_size=4096,
@@ -829,8 +814,6 @@ class PagedReAdamW2bit(Optimizer2State):
             optim_bits (`int`, defaults to 2):
                 The number of bits of the optimizer state. Should be one of [2, 4, 8].
                 Note: This parameter is not used in ReAdamW8bit as it always uses 8-bit quantization.
-            decay_ratio (`float`, defaults to 10.0):
-                The threshold for the ratio between `U_t` and `Z_t` beyond which a co-ordinate is considered to be in the decay regime.
             adafactor (`bool`, defaults to `False`):
                 Whether to use the [Adafactor](https://arxiv.org/abs/1804.04235) style compression for scale.
             args (`object`, defaults to `None`):
@@ -850,7 +833,6 @@ class PagedReAdamW2bit(Optimizer2State):
             eps,
             weight_decay,
             2,  # Hardcoded to 2 bits
-            decay_ratio,
             adafactor,
             args,
             min_quant_size,
