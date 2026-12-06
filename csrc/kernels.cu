@@ -1400,15 +1400,15 @@ __device__ __forceinline__ unsigned char quantize_update(
         int mag_id_lo, mag_id_hi, mag_id;
         if constexpr (N == 1) {
             // 2-bit: levels {eps, 1.0}, pick the nearest one.
-            mag_id_lo = mag > 0.5f ? 1 : 0;
+            mag_id_lo = 0;
         } else if (mag <= 0.1f) {
             // Log region: round in log space to one of the N levels in [eps, 0.1].
             float t = (logf(mag) - logf(eps)) / (logf(0.1f) - logf(eps));
-            mag_id_lo = min((int)roundf(t * (N - 1)), N - 1);
+            mag_id_lo = max(0, min((int)floorf(t * (N - 1)), N - 1));
         } else {
             // Linear region: m = 0 corresponds to 0.1 (the top log level, id N-1), m = 1..N to ids N..2N-1.
-            int m = (int)roundf((mag - 0.1f) * (N / 0.9f));
-            mag_id_lo = N - 1 + min(m, N);
+            int m = (int)floorf((mag - 0.1f) * (N / 0.9f));
+            mag_id_lo = N - 1 + max(0, min(m, N));
         }
 
         mag_id_hi = (mag_id_lo < 2 * N - 1) ? mag_id_lo + 1 : mag_id_lo;
@@ -1800,7 +1800,6 @@ __launch_bounds__(NUM_THREADS, 3) __global__ void kOptimizerStaticReadamFused(
     const int t_row_idx = threadIdx.x / N_COLS_PER_TILE;
     const int t_col_idx = threadIdx.x % N_COLS_PER_TILE;
     const int t_col_elems_processed = t_col_idx * N_PER_TH;
-    const int t_idx = threadIdx.x * N_PER_TH;
 
     const float at = __fdividef(1.0f - beta1, 1.0f - __powf(beta1, step));
     const float beta2_tprev = 1.0f - __powf(beta2, step - 1);
@@ -1950,7 +1949,9 @@ __launch_bounds__(NUM_THREADS, 3) __global__ void kOptimizerStaticReadamFused(
                 __syncwarp();
 
                 // quantize and store the updated state1 values
-                c1s[0] = quantize_update<OPTIMIZER_BITS>(s1_vals, eps, seed, offset, (long long)base_idx + t_idx);
+                c1s[0] = quantize_update<OPTIMIZER_BITS>(
+                    s1_vals, eps, seed, offset, (long long)base_idx + t_col_elems_processed
+                );
                 StoreCharPacked(temp_storage[t_row_idx].storecpacked)
                     .Store(&(state1[base_idx_packed]), c1s, valid_items_packed);
 
