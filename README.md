@@ -11,7 +11,7 @@ cmake -DCOMPUTE_BACKEND=cuda -S . && make && pip install -e .
 
 To check if ReAdam is installed correctly, you can simply run:
 ```bash
-python -m bitsandbytes && python check_readam_install.py
+python check_readam_install.py
 ```
 
 Here is an example of how you can use ReAdam:
