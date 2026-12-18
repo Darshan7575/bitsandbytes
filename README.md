@@ -34,7 +34,6 @@ optimizer = bnb.optim.ReAdamW4bit(
     lr=1e-3,
     betas=(0.9, 0.999),
     eps=1e-8,
-    weight_decay=0.0,
     adafactor=True,  # Adafactor-style factored scale
 )
 
